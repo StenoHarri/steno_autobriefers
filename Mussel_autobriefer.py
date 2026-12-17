@@ -49,16 +49,87 @@ LONGEST_KEY = 4
 import re
 import json
 import os
+import itertools
+from concurrent.futures import ProcessPoolExecutor
+
 cwd = os.getcwd()
+
+
+#Number of outlines sent to each worker at once
+#Larger batches reduce multiprocessing overhead
+#Smaller batches can improve load balancing
+multiprocessing_chunksize = 100
+
+
+#Number of worker processes
+#None automatically uses the available CPU count
+number_of_workers = None
+
+
+
+def process_outline(item, folding_rules):
+    """
+    Generate all possible derivatives of one outline.
+    """
+
+    working_outline, translated_phrase, original_outline = item
+
+    generated = []
+
+    if folding_rules['drop consonant']:
+
+        for consonant in consonants:
+
+            # Left stick
+            # Find all occurrences of /1 followed by a vowel
+            for match in re.finditer(rf'/{consonant}(?=[AOEU])', working_outline):
+                new_outline = (
+                    working_outline[:match.start()] +
+                    working_outline[match.end():]
+                )
+
+                generated.append(new_outline)
+
+            # Find all occurrences of 1-/
+            for match in re.finditer(rf'{consonant}-/', working_outline):
+                new_outline = (
+                    working_outline[:match.start()] +
+                    working_outline[match.end():]
+                )
+
+                generated.append(new_outline)
+
+            # Right stick
+            # Find all occurrences of vowel 1/
+            for match in re.finditer(rf'(?<=[AOEU]){consonant}/', working_outline):
+                new_outline = (
+                    working_outline[:match.start()] +
+                    working_outline[match.end():]
+                )
+
+                generated.append(new_outline)
+
+            # Find all occurrences of /-1
+            for match in re.finditer(rf'/-{consonant}', working_outline):
+                new_outline = (
+                    working_outline[:match.start()] +
+                    working_outline[match.end():]
+                )
+
+                generated.append(new_outline)
+
+    return generated
 
 
 
 def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules ={}, comparison_dictionary = {}, stare_mode=False, force_cap=False):
+
     #The latest addition overwrites the previous entry at that location
     with (open(dictionary_file, "r", encoding="utf-8")) as temp_dictionary_name:                                        #debug
     #with (open('C:\\Users\\harrry\\AppData\\Local\\plover\\plover\\' + dictionary_file, "r", encoding="utf-8")) as temp_dictionary: #Windows
     #with (open("Library/Application Support/plover/"+ dictionary_file, "r", encoding="utf-8")) as temp_dictionary: #Macintosh
     #with (open(".config/plover/"+ dictionary_file, "r", encoding="utf-8")) as temp_dictionary:                      #Linux
+
         temp_dictionary = json.load(temp_dictionary_name)
         current_generation = []
 
@@ -86,124 +157,71 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
         generation_number = 0
         total_processed = 0
 
-        while current_generation:
+        #Start the worker processes once, rather than restarting them every generation
+        with ProcessPoolExecutor(max_workers=number_of_workers) as executor:
 
-            next_generation = []
-            generation_processed = 0
+            while current_generation:
 
-            print(
-                f"\nGeneration {generation_number}: "
-                f"Processing {len(current_generation):,} outlines",
-                flush=True
-            )
+                next_generation = []
+                generation_processed = 0
 
-            for working_outline, translated_phrase, original_outline in current_generation:
+                print(
+                    f"\nGeneration {generation_number}: "
+                    f"Processing {len(current_generation):,} outlines",
+                    flush=True
+                )
 
-                generation_processed += 1
-                total_processed += 1
+                #Phase 1: Generate derivatives in parallel
+                #executor.map preserves the original input order,
+                #regardless of which worker finishes first.
 
-                if generation_processed % 100000 == 0:
-                    print(
-                        f"  Generation {generation_number}: "
-                        f"{generation_processed:,} / {len(current_generation):,} "
-                        f"({generation_processed / len(current_generation) * 100:.1f}%)",
-                        flush=True
-                    )
+                results = executor.map(
+                    process_outline,
+                    current_generation,
+                    itertools.repeat(folding_rules),
+                    chunksize=multiprocessing_chunksize
+                )
 
-                #Example using the old WSI layout
-                if folding_rules['ph → TP-']:
-                    #TP*→ TP
-                    if "ph" in translated_phrase.lower():
-                        match = re.fullmatch(r'(.*[\/X]#?\+?\^?S?)TP([WHRAO]*)\*(.*)', working_outline)
-                        if match:
-                            new_outline = match[1] + "TP" + match[2] + match[3]
+                #Phase 2: Accept derivatives sequentially
+                #This is where priority is preserved.
 
-                            if new_outline not in seen_outlines:
-                                next_generation.append((
-                                    new_outline,
-                                    translated_phrase,
-                                    original_outline
-                                ))
-                                seen_outlines.add(new_outline)
+                for item, generated in zip(current_generation, results):
 
-                if folding_rules['drop consonant']:
+                    working_outline, translated_phrase, original_outline = item
 
-                    for consonant in consonants:
+                    generation_processed += 1
+                    total_processed += 1
 
-                        # Left stick
-                        # Find all occurrences of /1 followed by a vowel
-                        for match in re.finditer(rf'/{consonant}(?=[AOEU])', working_outline):
-                            new_outline = (
-                                working_outline[:match.start()] +
-                                working_outline[match.end():]
-                            )
+                    if generation_processed % 100000 == 0:
+                        print(
+                            f"{generation_processed:,} / {len(current_generation):,} "
+                            f"({generation_processed / len(current_generation) * 100:.1f}%)",
+                            flush=True
+                        )
 
-                            if new_outline not in seen_outlines:
-                                next_generation.append((
-                                    new_outline,
-                                    translated_phrase,
-                                    original_outline
-                                ))
-                                seen_outlines.add(new_outline)
+                    for new_outline in generated:
 
-                        # Find all occurrences of 1-/
-                        for match in re.finditer(rf'{consonant}-/', working_outline):
-                            new_outline = (
-                                working_outline[:match.start()] +
-                                working_outline[match.end():]
-                            )
-
-                            if new_outline not in seen_outlines:
-                                next_generation.append((
-                                    new_outline,
-                                    translated_phrase,
-                                    original_outline
-                                ))
-                                seen_outlines.add(new_outline)
-
-                        # Right stick
-                        # Find all occurrences of vowel 1/
-                        for match in re.finditer(rf'(?<=[AOEU]){consonant}/', working_outline):
-                            new_outline = (
-                                working_outline[:match.start()] +
-                                working_outline[match.end():]
-                            )
-
-                            if new_outline not in seen_outlines:
-                                next_generation.append((
-                                    new_outline,
-                                    translated_phrase,
-                                    original_outline
-                                ))
-                                seen_outlines.add(new_outline)
-
-                        # Find all occurrences of /-1
-                        for match in re.finditer(rf'/-{consonant}', working_outline):
-                            new_outline = (
-                                working_outline[:match.start()] +
-                                working_outline[match.end():]
-                            )
-
-                            if new_outline not in seen_outlines:
-                                next_generation.append((
-                                    new_outline,
-                                    translated_phrase,
-                                    original_outline
-                                ))
-                                seen_outlines.add(new_outline)
+                        if new_outline not in seen_outlines:
+                            next_generation.append((
+                                new_outline,
+                                translated_phrase,
+                                original_outline
+                            ))
+                            seen_outlines.add(new_outline)
 
 
-                #Add the current outline to the dictionary
-                if make_schwa_use_the_number_key_actually:
-                    briefed_outline = str(working_outline.replace("/X","X").replace("X",'').replace('^','#').replace("//","/"))
-                else:
-                    briefed_outline = str(working_outline.replace("/X","X").replace("X",'').replace("//","/"))
+                    #Add the current outline to the dictionary
+                    if make_schwa_use_the_number_key_actually:
+                        briefed_outline = str(working_outline.replace("/X","X").replace("X",'').replace('^','#').replace("//","/"))
+                    else:
+                        briefed_outline = str(working_outline.replace("/X","X").replace("X",'').replace("//","/"))
 
-                briefed_dictionary[briefed_outline] = translated_phrase
+                    briefed_dictionary[briefed_outline] = translated_phrase
 
-            #Only now move on to the next generation
-            current_generation = next_generation
-            generation_number += 1
+
+                #Only now move on to the next generation
+                current_generation = next_generation
+                generation_number += 1
 
         print(
             f"\nFinished briefing. Total outlines processed: "
@@ -216,64 +234,71 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
 
 
 
-briefed_dictionary = {}
-reverse_lookup_dictionary = {}
+def main():
 
-#Send everything just to squish
-comparison_dictionary = {}
+    briefed_dictionary = {}
+    reverse_lookup_dictionary = {}
 
-print('Writing comparison dictionary')
-for dictionary in list_of_dictionaries:
-    with (open(dictionary+'.json', "r", encoding="utf-8")) as temp_dictionary:
-        comparison_dictionary.update(json.load(temp_dictionary))
+    #Send everything just to squish
+    comparison_dictionary = {}
 
-
-
-if folding_rules['numberkey_capping']:
-    print('Writing capped up dictionary')
+    print('Writing comparison dictionary')
     for dictionary in list_of_dictionaries:
         with (open(dictionary+'.json', "r", encoding="utf-8")) as temp_dictionary:
-            uncapped_dictionary = (json.load(temp_dictionary))
-            for entry in uncapped_dictionary:
-                briefed_dictionary[('#'+entry).replace('##','#')] = uncapped_dictionary[entry].capitalize()
+            comparison_dictionary.update(json.load(temp_dictionary))
 
 
-if include_input_dictionaries:
-    briefed_dictionary = comparison_dictionary
 
-if make_schwa_use_the_number_key_actually:
-    outlines_to_delete=[]
-    for outline in briefed_dictionary:
-        if "^" in outline:
-            outlines_to_delete.append(outline)
-    for outline in outlines_to_delete:
-        del briefed_dictionary[outline]
+    if folding_rules['numberkey_capping']:
+        print('Writing capped up dictionary')
+        for dictionary in list_of_dictionaries:
+            with (open(dictionary+'.json', "r", encoding="utf-8")) as temp_dictionary:
+                uncapped_dictionary = (json.load(temp_dictionary))
+                for entry in uncapped_dictionary:
+                    briefed_dictionary[('#'+entry).replace('##','#')] = uncapped_dictionary[entry].capitalize()
 
-#Send everything through normally
-for dictionary in list_of_dictionaries:
-    print('\n\ncurrently briefing '+dictionary)
-    briefed_dictionary = dictionary_briefer(dictionary + ".json", briefed_dictionary, folding_rules, comparison_dictionary, stare_mode)
 
-if folding_rules['numberkey_capping']:
-    print('Capping the new briefs')
+    if include_input_dictionaries:
+        briefed_dictionary = comparison_dictionary
+
+    if make_schwa_use_the_number_key_actually:
+        outlines_to_delete=[]
+        for outline in briefed_dictionary:
+            if "^" in outline:
+                outlines_to_delete.append(outline)
+        for outline in outlines_to_delete:
+            del briefed_dictionary[outline]
+
+    #Send everything through normally
     for dictionary in list_of_dictionaries:
-        with (open(dictionary+'.json', "r", encoding="utf-8")) as temp_dictionary:
-            uncapped_dictionary = (json.load(temp_dictionary))
-            for entry in uncapped_dictionary:
-                if not entry.startswith('#'):
-                    briefed_dictionary['#'+entry] = uncapped_dictionary[entry].capitalize()
+        print('\n\ncurrently briefing '+dictionary)
+        briefed_dictionary = dictionary_briefer(dictionary + ".json", briefed_dictionary, folding_rules, comparison_dictionary, stare_mode)
+
+    if folding_rules['numberkey_capping']:
+        print('Capping the new briefs')
+        for dictionary in list_of_dictionaries:
+            with (open(dictionary+'.json', "r", encoding="utf-8")) as temp_dictionary:
+                uncapped_dictionary = (json.load(temp_dictionary))
+                for entry in uncapped_dictionary:
+                    if not entry.startswith('#'):
+                        briefed_dictionary['#'+entry] = uncapped_dictionary[entry].capitalize()
 
 
-#reverse_dictionary = {translated_phrase:outline for outline,translated_phrase in briefed_dictionary.items()} 
+    #reverse_dictionary = {translated_phrase:outline for outline,translated_phrase in briefed_dictionary.items()} 
 
-#briefed_dictionary['-PG'] = str(len(briefed_dictionary))
+    #briefed_dictionary['-PG'] = str(len(briefed_dictionary))
 
 
-def lookup(strokes):
+    def lookup(strokes):
 
-    outline = "/".join(strokes)
+        outline = "/".join(strokes)
 
-    return briefed_dictionary[outline]
+        return briefed_dictionary[outline]
 
-with open("autobriefed.json", "w") as outfile:
-    json.dump(briefed_dictionary, outfile, indent=0)
+
+    with open("autobriefed.json", "w") as outfile:
+        json.dump(briefed_dictionary, outfile, indent=0)
+
+
+if __name__ == "__main__":
+    main()
