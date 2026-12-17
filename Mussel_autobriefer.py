@@ -120,10 +120,9 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
 
                 if folding_rules['drop consonant']:
 
-                    # Left stick first
-
                     for consonant in consonants:
 
+                        # Left stick
                         # Find all occurrences of /1 followed by a vowel
                         for match in re.finditer(rf'/{consonant}(?=[AOEU])', working_outline):
                             new_outline = (
@@ -153,6 +152,38 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
                                     original_outline
                                 ))
                                 seen_outlines.add(new_outline)
+
+                        # Right stick
+                        # Find all occurrences of vowel 1/
+                        for match in re.finditer(rf'(?<=[AOEU]){consonant}/', working_outline):
+                            new_outline = (
+                                working_outline[:match.start()] +
+                                working_outline[match.end():]
+                            )
+
+                            if new_outline not in seen_outlines:
+                                next_generation.append((
+                                    new_outline,
+                                    translated_phrase,
+                                    original_outline
+                                ))
+                                seen_outlines.add(new_outline)
+
+                        # Find all occurrences of /-1
+                        for match in re.finditer(rf'/-{consonant}', working_outline):
+                            new_outline = (
+                                working_outline[:match.start()] +
+                                working_outline[match.end():]
+                            )
+
+                            if new_outline not in seen_outlines:
+                                next_generation.append((
+                                    new_outline,
+                                    translated_phrase,
+                                    original_outline
+                                ))
+                                seen_outlines.add(new_outline)
+
 
                 #Add the current outline to the dictionary
                 if make_schwa_use_the_number_key_actually:
