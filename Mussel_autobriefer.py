@@ -15,7 +15,7 @@ folding_rules = {
     'ph → TP-'       : False,
     'numberkey_capping' : False,
 
-    'drop 1-'        : True,
+    'drop consonant'        : True,
 
 }
 
@@ -31,23 +31,16 @@ list_of_dictionaries = [#Lowest priority
 #You don't have to look any further
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+consonants = [ # Perhaps I order this based on preference. For instance 1 = R, and R is easy to drop in non-rhotic accents. prerogative -> perogative 
+    '1', '1l', '1r', '1L', '1R',
+    '2', '2l', '2r', '2L', '2R',
+    '3', '3l', '3r', '3L', '3R',
+    '4', '4l', '4r', '4L', '4R',
+    '5', '5l', '5r', '5L', '5R',
+    '6', '6l', '6r', '6L', '6R',
+    '7', '7l', '7r', '7L', '7R',
+    '8', '8l', '8r', '8L', '8R',
+]
 
 
 
@@ -102,16 +95,25 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
                         if match:
                             unchecked_outlines_to_add.append(match[1] + "TP" + match[2] + match[3])
 
-                if folding_rules['drop 1-']:
-                    #1-/ → 
-                    match = re.fullmatch(r'(.*)1-/(.*)', working_outline)
-                    if match:
-                        unchecked_outlines_to_add.append(match[1] + match[2])
+                if folding_rules['drop consonant']:
 
-                    #/1_ → 
-                    match = re.fullmatch(r'(.*)/1([AOEU].*)', working_outline)
-                    if match:
-                        unchecked_outlines_to_add.append(match[1] + match[2])
+                    # Left stick first
+
+                    for consonant in consonants:
+
+                        # Find all occurrences of /1 followed by a vowel
+                        for match in re.finditer(rf'/{consonant}(?=[AOEU])', working_outline):
+                            unchecked_outlines_to_add.append(
+                                working_outline[:match.start()] +
+                                working_outline[match.end():]
+                            )
+
+                        # Find all occurrences of 1-/
+                        for match in re.finditer(rf'{consonant}-/', working_outline):
+                            unchecked_outlines_to_add.append(
+                                working_outline[:match.start()] +
+                                working_outline[match.end():]
+                            )
 
                 checked_outlines_to_add.append(working_outline)
                 ###########check for duplicates
@@ -203,7 +205,6 @@ if folding_rules['numberkey_capping']:
 def lookup(strokes):
 
     outline = "/".join(strokes)
-    outline = aericks_denumberizer(outline)
 
     return briefed_dictionary[outline]
 
