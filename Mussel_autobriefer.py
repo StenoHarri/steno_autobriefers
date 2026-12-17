@@ -79,6 +79,12 @@ def process_outline(item, folding_rules):
     if folding_rules['drop consonant']:
 
         for consonant in consonants:
+            """
+            current bugs:
+            "6EU3rl/-6": "diction",
+            "6EU3r/-6": "diction",
+            "6EU-2l/-6": "diction",
+            """
 
             # Left stick
             # Find all occurrences of /1 followed by a vowel
@@ -157,7 +163,6 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
         generation_number = 0
         total_processed = 0
 
-        #Start the worker processes once, rather than restarting them every generation
         with ProcessPoolExecutor(max_workers=number_of_workers) as executor:
 
             while current_generation:
@@ -171,10 +176,6 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
                     flush=True
                 )
 
-                #Phase 1: Generate derivatives in parallel
-                #executor.map preserves the original input order,
-                #regardless of which worker finishes first.
-
                 results = executor.map(
                     process_outline,
                     current_generation,
@@ -182,8 +183,6 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
                     chunksize=multiprocessing_chunksize
                 )
 
-                #Phase 2: Accept derivatives sequentially
-                #This is where priority is preserved.
 
                 for item, generated in zip(current_generation, results):
 
