@@ -60,11 +60,12 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
     #with (open("Library/Application Support/plover/"+ dictionary_file, "r", encoding="utf-8")) as temp_dictionary: #Macintosh
     #with (open(".config/plover/"+ dictionary_file, "r", encoding="utf-8")) as temp_dictionary:                      #Linux
         temp_dictionary = json.load(temp_dictionary_name)
-        stare_number=0
+        current_generation = []
+
         for outline in temp_dictionary:
             translated_phrase = temp_dictionary[outline]
 
-            
+
             #This caps stuff if force_cap is on
             if force_cap and (not translated_phrase == ''):
                 if translated_phrase[0] == "{":
@@ -72,28 +73,48 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
                 else:
                     translated_phrase = translated_phrase[0].upper() + translated_phrase[1:]
 
-            
+            current_generation.append((
+                'X' + str(outline) + 'X',
+                translated_phrase,
+                outline
+            ))
 
+        seen_outlines = set()
 
-            """
-            Here, it's these following 'if' statements you want to change
-            Stroke is something like "1/1/2O8L"
-            Outline is something like "rerecord"
-            """
+        
+        #Process one entire generation at a time
+        generation_number = 0
+        total_processed = 0
 
-            unchecked_outlines_to_add = ['X' + str(outline) + 'X']
-            checked_outlines_to_add = []
-            while unchecked_outlines_to_add:
-                working_outline =  unchecked_outlines_to_add.pop()
+        while current_generation:
 
+            next_generation = []
+            generation_processed = 0
+            generation_added = 0
 
-                #Example using the old WSI layout, just to help me visualise how it works
+            print(
+                f"\nGeneration {generation_number}: "
+                f"Processing {len(current_generation):,} outlines",
+                flush=True
+            )
+
+            for working_outline, translated_phrase, original_outline in current_generation:
+
+                #Example using the old WSI layout
                 if folding_rules['ph → TP-']:
                     #TP*→ TP
                     if "ph" in translated_phrase.lower():
                         match = re.fullmatch(r'(.*[\/X]#?\+?\^?S?)TP([WHRAO]*)\*(.*)', working_outline)
                         if match:
-                            unchecked_outlines_to_add.append(match[1] + "TP" + match[2] + match[3])
+                            new_outline = match[1] + "TP" + match[2] + match[3]
+
+                            if new_outline not in seen_outlines:
+                                next_generation.append((
+                                    new_outline,
+                                    translated_phrase,
+                                    original_outline
+                                ))
+                                seen_outlines.add(new_outline)
 
                 if folding_rules['drop consonant']:
 
@@ -103,46 +124,59 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
 
                         # Find all occurrences of /1 followed by a vowel
                         for match in re.finditer(rf'/{consonant}(?=[AOEU])', working_outline):
-                            unchecked_outlines_to_add.append(
+                            new_outline = (
                                 working_outline[:match.start()] +
                                 working_outline[match.end():]
                             )
+
+                            if new_outline not in seen_outlines:
+                                next_generation.append((
+                                    new_outline,
+                                    translated_phrase,
+                                    original_outline
+                                ))
+                                seen_outlines.add(new_outline)
 
                         # Find all occurrences of 1-/
                         for match in re.finditer(rf'{consonant}-/', working_outline):
-                            unchecked_outlines_to_add.append(
+                            new_outline = (
                                 working_outline[:match.start()] +
                                 working_outline[match.end():]
                             )
 
-                checked_outlines_to_add.append(working_outline)
-                ###########check for duplicates
-                unchecked_outlines_to_add =  list(set(unchecked_outlines_to_add) - set(checked_outlines_to_add))
+                            if new_outline not in seen_outlines:
+                                next_generation.append((
+                                    new_outline,
+                                    translated_phrase,
+                                    original_outline
+                                ))
+                                seen_outlines.add(new_outline)
 
+                #Add the current outline to the dictionary
+                if make_schwa_use_the_number_key_actually:
+                    briefed_outline = str(working_outline.replace("/X","X").replace("X",'').replace('^','#').replace("//","/"))
+                else:
+                    briefed_outline = str(working_outline.replace("/X","X").replace("X",'').replace("//","/"))
 
+            #End-of-generation report
+            print(
+                f"Generation {generation_number} complete. "
+                f"Processed: {generation_processed:,} | "
+                f"Added: {generation_added:,} | "
+                f"Next generation: {len(next_generation):,} | "
+                f"Total processed: {total_processed:,}",
+                flush=True
+            )
 
-            for checked_outline_to_add in checked_outlines_to_add:
+            #Only now move on to the next generation
+            current_generation = next_generation
+            generation_number += 1
 
-                    if make_schwa_use_the_number_key_actually:
-                        briefed_outline = str(checked_outline_to_add.replace("/X","X").replace("X",'').replace('^','#').replace("//","/"))
-                    else:
-                        briefed_outline = str(checked_outline_to_add.replace("/X","X").replace("X",'').replace("//","/"))
-                    
-
-
-                    if not briefed_outline in comparison_dictionary and not '##' in briefed_outline:
-                        briefed_dictionary[briefed_outline] = translated_phrase
-                        
-                        if stare_mode:
-                            if not stare_number % stare_mode:
-
-                                #print(translated_phrase+'\t'+outline+'\tinto '+briefed_outline)
-
-                                print(f"{translated_phrase:<25} {outline:<25} into\t"+briefed_outline)
-                            stare_number+=1
-
-
-
+        print(
+            f"\nFinished briefing. Total outlines processed: "
+            f"{total_processed:,}",
+            flush=True
+        )
 
     return briefed_dictionary
 
