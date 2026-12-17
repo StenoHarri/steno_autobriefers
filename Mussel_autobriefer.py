@@ -81,7 +81,7 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
 
         seen_outlines = set()
 
-        
+
         #Process one entire generation at a time
         generation_number = 0
         total_processed = 0
@@ -90,7 +90,6 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
 
             next_generation = []
             generation_processed = 0
-            generation_added = 0
 
             print(
                 f"\nGeneration {generation_number}: "
@@ -99,6 +98,9 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
             )
 
             for working_outline, translated_phrase, original_outline in current_generation:
+
+                generation_processed += 1
+                total_processed += 1
 
                 #Example using the old WSI layout
                 if folding_rules['ph → TP-']:
@@ -158,15 +160,7 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
                 else:
                     briefed_outline = str(working_outline.replace("/X","X").replace("X",'').replace("//","/"))
 
-            #End-of-generation report
-            print(
-                f"Generation {generation_number} complete. "
-                f"Processed: {generation_processed:,} | "
-                f"Added: {generation_added:,} | "
-                f"Next generation: {len(next_generation):,} | "
-                f"Total processed: {total_processed:,}",
-                flush=True
-            )
+                briefed_dictionary[briefed_outline] = translated_phrase
 
             #Only now move on to the next generation
             current_generation = next_generation
