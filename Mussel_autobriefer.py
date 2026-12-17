@@ -102,6 +102,14 @@ def dictionary_briefer(dictionary_file, briefed_dictionary = {}, folding_rules =
                 generation_processed += 1
                 total_processed += 1
 
+                if generation_processed % 100000 == 0:
+                    print(
+                        f"  Generation {generation_number}: "
+                        f"{generation_processed:,} / {len(current_generation):,} "
+                        f"({generation_processed / len(current_generation) * 100:.1f}%)",
+                        flush=True
+                    )
+
                 #Example using the old WSI layout
                 if folding_rules['ph → TP-']:
                     #TP*→ TP
